@@ -1324,6 +1324,7 @@ function TranscriptStdoutRow({
   collapseByDefault: boolean;
 }) {
   const [open, setOpen] = useState(!collapseByDefault);
+  const compact = density === "compact";
 
   return (
     <div>
@@ -1341,12 +1342,16 @@ function TranscriptStdoutRow({
         </button>
       </div>
       {open && (
-        <pre className={cn(
-          "mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-foreground/80",
-          density === "compact" ? "text-[11px]" : "text-xs",
-        )}>
-          {block.text}
-        </pre>
+        <div className={cn("mt-2", compact ? "text-xs" : "text-sm")}>
+          <MarkdownBody
+            className={cn(
+              "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+              "text-foreground/80",
+            )}
+          >
+            {block.text}
+          </MarkdownBody>
+        </div>
       )}
     </div>
   );

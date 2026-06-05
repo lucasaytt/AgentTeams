@@ -28,11 +28,18 @@ import { isKiroUnknownSessionError, KIRO_AUTH_REQUIRED_RE } from "./parse.js";
 import { DEFAULT_KIRO_MODEL } from "../index.js";
 
 function stripAnsi(text: string): string {
-  return text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").replace(/\u0007/g, "").trim();
+  return text
+    .replace(/\u001b\[[0-9;]*[A-Za-z]/g, "")
+    .replace(/\u0007/g, "")
+    .replace(/\u001b\][^\u001b]*\u001b\\/g, "")
+    .replace(/\u001b\(B/g, "")
+    .trim();
 }
 
 function extractCreditsFromKiroOutput(stdout: string, stderr: string): number | null {
-  const combined = [stdout, stderr].join("\n");
+  const strippedStdout = stripAnsi(stdout);
+  const strippedStderr = stripAnsi(stderr);
+  const combined = [strippedStdout, strippedStderr].join("\n");
   const match = combined.match(/Credits:\s*([\d.]+)/i);
   if (!match) return null;
   const value = parseFloat(match[1]);
@@ -45,22 +52,25 @@ function extractKiroPlainTextOutput(stdout: string, stderr: string): string {
   const textLines: string[] = [];
   let inResponse = false;
   for (const line of lines) {
-    if (/>\s/.test(line) || /^Hello|^Hi|^Sure|^Here|^I can|^Let me|^The |^This |^Based|^To /i.test(line)) {
+    if (!inResponse && /^>\s/i.test(line)) {
       inResponse = true;
-    }
-    if (inResponse) {
       const cleaned = line.replace(/^>\s*/, "").trim();
       if (cleaned) textLines.push(cleaned);
+      continue;
     }
-    if (/Credits:/i.test(line) || /Time:/i.test(line)) {
-      inResponse = false;
+    if (!inResponse && /^(?:Hello|Hi|Sure|Here|I can|Let me|The |This |Based|To |I'll|I will|Here's|Let's|Now |First|Let me |I'm |I am |We |Our )/i.test(line)) {
+      inResponse = true;
+      textLines.push(line.trim());
+      continue;
     }
-  }
-  if (textLines.length === 0) {
-    for (const line of lines) {
-      if (/error|fail|not found|unauthorized|login required/i.test(line)) {
-        textLines.push(line);
+    if (inResponse) {
+      if (/^(?:Credits:|Time:)/i.test(line)) {
+        inResponse = false;
+        continue;
       }
+      textLines.push(line.trim());
+    } else if (/^(?:error|Error|ERR|FAIL|fail|not found|unauthorized|login required|Monthly request limit|limits reset)/i.test(line)) {
+      textLines.push(line.trim());
     }
   }
   return textLines.join("\n\n").trim() || stripAnsi(combined).trim();
@@ -290,7 +300,7 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
           }
         : { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
 
-    const costUsd = attempt.credits;
+    const costUsd = attempt.credits ?? 0;
 
     return {
       exitCode: attempt.proc.exitCode,
